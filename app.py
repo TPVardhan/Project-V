@@ -1,5 +1,6 @@
 import os
 import sqlite3
+import time
 from datetime import datetime
 
 import requests
@@ -342,6 +343,20 @@ def extract_keywords_from_text(text: str) -> list:
     return keywords[:5]  # Return top 5
 
 
+# automation id -> time.monotonic() of its last check (in-process).
+_last_run: dict[int, float] = {}
+
+
+def _is_due(automation_id: int, frequency_minutes) -> bool:
+    """Respect each automation's own frequency; the scheduler ticks every minute."""
+    try:
+        freq = max(1, int(frequency_minutes or 15))
+    except (TypeError, ValueError):
+        freq = 15
+    last = _last_run.get(automation_id)
+    return last is None or (time.monotonic() - last) >= freq * 60 - 5
+
+
 def check_automations():
     print("CHECK_AUTOMATIONS RUNNING")
 
@@ -354,6 +369,10 @@ def check_automations():
         now_iso = datetime.utcnow().isoformat()
 
         for row in rows:
+            if not _is_due(row["id"], row["frequency_minutes"]):
+                continue
+            _last_run[row["id"]] = time.monotonic()
+
             url = row["url"]
             single_keyword = row["keyword"]
             keywords_json = row["keywords_json"]
